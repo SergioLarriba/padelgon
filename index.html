@@ -140,10 +140,19 @@ h3{font-family:var(--display);font-weight:700;font-size:1.2rem;margin:18px 0 6px
 .pl .b{width:16px;height:16px;border-radius:50%;flex:none;background:transparent;border:2px solid rgba(16,32,47,.25)}
 .pl.srv .b{background:var(--ball);border-color:var(--team-ink)}
 .flag{display:inline-block;margin-top:6px;align-self:flex-start;background:var(--team-ink);color:var(--ball);font-weight:700;font-size:.85rem;padding:3px 10px;border-radius:999px}
-.pts{grid-column:2;grid-row:1/4;align-self:center;font-family:var(--display);font-weight:800;font-size:clamp(5rem,26vw,10rem);line-height:.8;font-variant-numeric:tabular-nums;text-align:right}
-.sets{grid-column:1;grid-row:3;display:flex;gap:6px;align-items:flex-end}
-.sg{font-family:var(--display);font-weight:700;font-size:1.8rem;line-height:1;min-width:30px;text-align:center;padding:4px 6px;border-radius:8px;background:rgba(255,255,255,.08);font-variant-numeric:tabular-nums}
-.sg sup{font-size:.55em;opacity:.8;margin-left:1px}
+.names{cursor:pointer}
+.team-tag .edit{opacity:.9;margin-left:4px}
+.pts{grid-column:2;grid-row:1/3;align-self:center;font-family:var(--display);font-weight:800;font-size:clamp(5rem,26vw,10rem);line-height:.8;font-variant-numeric:tabular-nums;text-align:right}
+/* Juegos y sets bien grandes para verlos de lejos: ocupan todo el ancho de la mitad y
+   el tamaño se reparte según cuántas casillas haya (--n) */
+.sets{grid-column:1/-1;grid-row:3;display:flex;gap:8px;align-items:flex-end;container-type:inline-size}
+.sg{font-family:var(--display);font-weight:800;font-size:2.8rem;font-size:min(6rem,16vh,calc((100cqi - (var(--n) - 1) * 8px) / var(--n) / 1.5));line-height:1;min-width:1.3em;text-align:center;padding:.06em .18em;border-radius:10px;background:rgba(255,255,255,.1);font-variant-numeric:tabular-nums}
+.sg sup{font-size:.45em;opacity:.8;margin-left:1px}
+/* Último punto apuntado: borde amarillo y etiqueta en la mitad de la pareja que lo ganó */
+.half.last{box-shadow:inset 0 0 0 5px var(--ball)}
+.half.pulse{animation:hit .6s ease-out}
+@keyframes hit{from{background:color-mix(in srgb,var(--ball) 45%,var(--court2))}to{background:var(--court2)}}
+.last-tag{grid-column:1;grid-row:2;align-self:start;justify-self:start;margin-top:6px;background:var(--ball);color:#1b2600;font-weight:800;font-size:.9rem;padding:3px 11px;border-radius:999px;white-space:nowrap}
 .sg.cur{background:var(--tc);color:var(--team-ink)}
 .sg.won{color:var(--ball)}
 .net{height:46px;display:flex;align-items:center;justify-content:center;position:relative;flex:none}
@@ -166,6 +175,13 @@ h3{font-family:var(--display);font-weight:700;font-size:1.2rem;margin:18px 0 6px
 .court.h .half.top{border-top:0;border-left:14px solid var(--tc)} .court.h .half.bot{border-bottom:0;border-right:14px solid var(--tc)}
 .court.h .pts{grid-column:1;grid-row:2;text-align:center;font-size:clamp(3.5rem,min(21vw,28vh),9rem)}
 .court.h .sets{justify-content:center;flex-wrap:wrap}
+.court.h .last-tag{justify-self:center}
+/* Editar pareja: colores para elegir */
+.swatches{display:flex;flex-wrap:wrap;gap:10px}
+.swatches button{width:48px;height:48px;border-radius:50%;border:3px solid var(--btn-line);display:grid;place-items:center;color:var(--team-ink);font-weight:800;font-size:1.3rem;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.swatches button.on{border-color:var(--ink);box-shadow:0 0 0 3px var(--primary)}
+.swatches button.on::after{content:"✓"}
+.swatches button:disabled{opacity:.25;cursor:not-allowed}
 
 /* ---- Hojas ---- */
 #sheet{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center}
@@ -308,6 +324,7 @@ function startSet(st, cfg) {
   st.g = [0, 0]; st.p = [0, 0]; st.deuce = 0; st.tb = false; st.sup = false;
   const o = setOrder(cfg, st.sets.length);
   if (o) { st.seq = [o.first, o.otherFirst, o.first ^ 1, o.otherFirst ^ 1]; st.base = st.gi; }
+  st.sgi = st.gi; // juego con el que empieza el set (para cambiar quién saca a mitad de set)
   // Quién saca primero en este set y quién empieza en la otra pareja (para mostrarlo en el menú)
   st.so = [st.seq[(st.gi - st.base) % 4], st.seq[(st.gi - st.base + 1) % 4]];
   if (cfg.superTB && need(cfg) > 1 && st.sw[0] === need(cfg) - 1 && st.sw[1] === need(cfg) - 1) { st.tb = true; st.sup = true; st.tbi = st.gi; }
@@ -574,16 +591,22 @@ function renderMatch() {
     else if (st.tb) banner = '<span class="banner info">Tie-break</span>';
     else if (m.cfg.mode === 'star' && st.p[0] === 3 && st.p[1] === 3) banner = `<span class="banner info">Iguales, ${st.deuce === 1 ? '1.ª' : '2.ª'} ventaja</span>`;
   }
+  // Colores elegidos para cada pareja en este partido
+  el.style.setProperty('--t1', teamColor(m, 0)); el.style.setProperty('--t2', teamColor(m, 1));
+  const lastT = m.points.at(-1)?.t, pulse = ui.pulse; ui.pulse = false;
+  const nCells = Math.max(1, st.sets.length + (st.done || st.sup ? 0 : 1));
   const half = (t, pos) => {
     const setCells = st.sets.map(s => {
       const v = s.sup ? s.tb[t] : s.g[t], won = s.sup ? s.tb[t] > s.tb[1 - t] : s.g[t] > s.g[1 - t];
       return `<span class="sg ${won ? 'won' : ''}">${v}${s.tb && !s.sup ? `<sup>${s.tb[t]}</sup>` : ''}</span>`;
     }).join('') + (st.done || st.sup ? '' : `<span class="sg cur">${st.g[t]}</span>`);
-    return `<button class="half t${t} ${pos}" data-act="pt" data-t="${t}" aria-label="Punto para ${esc(teamNames(m, t))}">
-      <div class="names"><span class="team-tag">Pareja ${t + 1}</span>${[0, 1].map(k => { const i = t * 2 + k; return `<span class="pl ${sp === i ? 'srv' : ''}"><span class="b"></span>${esc(m.names[i])}</span>`; }).join('')}
+    const isLast = !st.done && lastT === t;
+    return `<button class="half t${t} ${pos} ${isLast ? 'last' : ''} ${isLast && pulse ? 'pulse' : ''}" data-act="pt" data-t="${t}" aria-label="Punto para ${esc(teamNames(m, t))}">
+      <div class="names" data-act="mteam" data-t="${t}" title="Editar pareja y saque"><span class="team-tag">Pareja ${t + 1}<span class="edit" aria-hidden="true">✎</span></span>${[0, 1].map(k => { const i = t * 2 + k; return `<span class="pl ${sp === i ? 'srv' : ''}"><span class="b"></span>${esc(m.names[i])}</span>`; }).join('')}
         ${flags[t] ? `<span class="flag">${flags[t]}</span>` : ''}</div>
+      ${isLast ? '<span class="last-tag">Último punto</span>' : ''}
       <div class="pts">${st.done ? '' : labels[t]}</div>
-      <div class="sets">${setCells}</div>
+      <div class="sets" style="--n:${nCells}">${setCells}</div>
     </button>`;
   };
   el.innerHTML = `
@@ -603,7 +626,7 @@ function addPoint(t, extra) {
   if (m.fault) pt.f1 = true;
   m.fault = false; m.points.push(pt);
   const { st, last } = replay(m);
-  save();
+  save(); ui.pulse = true;
   if (last.match) vib([80, 60, 80, 60, 200]); else if (last.set) vib([60, 50, 160]); else if (last.game) vib([40, 40, 40]); else vib(15);
   renderMatch();
   if (m.cfg.detail && !st.done && pt.k !== 'df') openPointDetail(t);
@@ -632,7 +655,7 @@ function openMatchMenu() {
   const m = S.active, nm = i => esc(m.names[i]), { st } = replay(m), [first, otherFirst] = st.so;
   const other = first < 2 ? [2, 3] : [0, 1], fresh = !st.g[0] && !st.g[1] && !st.p[0] && !st.p[1];
   const setName = st.sup ? 'el súper tie-break' : `el set ${st.sets.length + 1}`;
-  const srvBtn = (act, i, on) => `<button class="${on ? 'on' : ''}" data-act="${act}" data-i="${i}"><span class="dot" style="background:var(${i < 2 ? '--t1' : '--t2'})"></span>${nm(i)}</button>`;
+  const srvBtn = (act, i, on) => `<button class="${on ? 'on' : ''}" data-act="${act}" data-i="${i}"><span class="dot" style="background:${teamColor(m, i >> 1)}"></span>${nm(i)}</button>`;
   openSheet(`<h2>Partido</h2>
     <p class="muted small" style="margin-top:-6px">${MODES[m.cfg.mode]}, ${m.cfg.bestOf === 1 ? 'a 1 set' : 'al mejor de ' + m.cfg.bestOf}${m.cfg.superTB ? ', super tie-break' : ''}</p>
     <button class="btn wide" data-act="minimize">Volver al inicio sin cerrar el partido</button>
@@ -655,7 +678,53 @@ function openMatchMenu() {
 function setServeOrder(m, first, otherFirst) {
   const n = replay(m).st.sets.length;
   if (n) (m.cfg.orders ||= {})[n] = { first, otherFirst }; else Object.assign(m.cfg, { first, otherFirst });
-  save(); renderMatch(); openMatchMenu();
+}
+/* Hace que el jugador i saque ahora: se reordena el saque del set en juego para que le toque en este
+   juego (o en este punto del tie-break). En la otra pareja sigue empezando quien empezaba el set. */
+function setServer(m, i) {
+  const { st } = replay(m);
+  if (st.done || serverPlayer(st, m.cfg) === i) return;
+  const idx = st.tb ? st.tbi + Math.ceil((st.p[0] + st.p[1]) / 2) : st.gi, k = (idx - st.sgi) % 4;
+  // Rotación del set: [primero, primero de la otra pareja, compañero del primero, compañero del otro]
+  const [f, o] = st.so, own = k < 2 ? i : i ^ 1, rival = (f < 2) === (i < 2) ? o : f;
+  setServeOrder(m, k % 2 ? rival : own, k % 2 ? own : rival);
+}
+
+/* ---------- Editar pareja durante el partido: nombres, color y quién saca ---------- */
+// Colores claros para que el texto oscuro se lea encima; los dos primeros son los de siempre
+const TEAM_COLORS = [['#F5B83D', 'Ámbar'], ['#4FD1C5', 'Turquesa'], ['#FF8A65', 'Coral'], ['#F48FB1', 'Rosa'],
+  ['#81C7F5', 'Celeste'], ['#B39DDB', 'Lila'], ['#9CCC65', 'Verde'], ['#FFFFFF', 'Blanco']];
+const teamColor = (m, t) => m.colors?.[t] || TEAM_COLORS[t][0];
+function openTeamEdit(t) {
+  const m = S.active, { st } = replay(m), sp = st.done ? -1 : serverPlayer(st, m.cfg), c = teamColor(m, t), other = teamColor(m, 1 - t);
+  ui.team = { t, color: c, server: sp };
+  const input = i => `<input data-tname="${i}" value="${m.pids[i] ? esc(m.names[i]) : ''}" placeholder="Jugador ${i + 1}" list="playersList" autocomplete="off">`;
+  openSheet(`<h2>Editar pareja ${t + 1}</h2>
+    <div class="teambox" id="teamBox" style="border-left-color:${c}"><label style="background:${c}">Pareja ${t + 1}</label>${input(t * 2)}${input(t * 2 + 1)}</div>
+    <h3>Color de la pareja</h3>
+    <div class="swatches">${TEAM_COLORS.map(([v, l]) => `<button class="${v === c ? 'on' : ''}" data-act="tcolor" data-c="${v}" style="background:${v}" aria-label="${l}" ${v === other ? 'disabled title="Lo usa la otra pareja"' : ''}></button>`).join('')}</div>
+    ${st.done ? '' : `<h3>¿Quién saca ahora?</h3>
+    <div class="servers" id="teamSrv">${[0, 1, 2, 3].map(i => `<button class="${i === sp ? 'on' : ''}" data-act="tsrv" data-i="${i}"><span class="dot" data-dt="${i >> 1}" style="background:${teamColor(m, i >> 1)}"></span><span data-tn="${i}">${esc(m.names[i])}</span></button>`).join('')}</div>
+    <p class="opt-help">El saque sigue rotando desde aquí. Se recalcula el orden de saque de este set; los anteriores no cambian.</p>`}
+    <div class="row-actions"><button class="btn" data-act="closesheet">Cancelar</button><button class="btn primary" data-act="tsave">Guardar</button></div>`);
+}
+// Cambia los nombres de la pareja t. Devuelve false si se repite un jugador en el partido.
+function renameTeam(m, t, names) {
+  const taken = [0, 1, 2, 3].filter(i => i >> 1 !== t && m.pids[i]).map(i => m.names[i].toLowerCase());
+  const all = names.filter(Boolean).map(n => n.toLowerCase()).concat(taken);
+  if (new Set(all).size !== all.length) { toast('Hay un jugador repetido en el partido'); return false; }
+  const old = [m.pids[t * 2], m.pids[t * 2 + 1]];
+  names.forEach((n, k) => {
+    const i = t * 2 + k;
+    if (!n) { m.names[i] = `Jugador ${i + 1}`; m.pids[i] = null; return; }
+    let p = S.players.find(p => p.name.toLowerCase() === n.toLowerCase());
+    if (!p) { p = { id: uid(), name: n }; S.players.push(p); }
+    m.names[i] = p.name; m.pids[i] = p.id;
+  });
+  // Si se corrige una errata, el jugador con el nombre mal escrito se borra cuando ya no está en ningún partido
+  const used = new Set(S.matches.concat(m).flatMap(x => x.pids));
+  S.players = S.players.filter(p => !old.includes(p.id) || used.has(p.id) || p.id === S.settings.me);
+  return true;
 }
 function saveMatch(finished) {
   const m = S.active, { st } = replay(m);
@@ -1104,8 +1173,23 @@ const actions = {
   mflip: () => { S.active.cfg.flip = !S.active.cfg.flip; save(); closeSheet(); renderMatch(); },
   mmenu: openMatchMenu,
   // Si el primero pasa a ser de la otra pareja, el que sacaba primero pasa a empezar en su pareja
-  mfirst: b => { const [f, o] = replay(S.active).st.so, i = +b.dataset.i; setServeOrder(S.active, i, (i < 2) === (f < 2) ? o : f); },
-  mother: b => setServeOrder(S.active, replay(S.active).st.so[0], +b.dataset.i),
+  mfirst: b => { const [f, o] = replay(S.active).st.so, i = +b.dataset.i; setServeOrder(S.active, i, (i < 2) === (f < 2) ? o : f); save(); renderMatch(); openMatchMenu(); },
+  mother: b => { setServeOrder(S.active, replay(S.active).st.so[0], +b.dataset.i); save(); renderMatch(); openMatchMenu(); },
+  mteam: b => openTeamEdit(+b.dataset.t),
+  tcolor: b => {
+    const c = ui.team.color = b.dataset.c, box = $('#teamBox');
+    document.querySelectorAll('[data-act="tcolor"]').forEach(s => s.classList.toggle('on', s === b));
+    box.style.borderLeftColor = c; box.querySelector('label').style.background = c;
+    document.querySelectorAll(`[data-dt="${ui.team.t}"]`).forEach(d => d.style.background = c);
+  },
+  tsrv: b => { ui.team.server = +b.dataset.i; document.querySelectorAll('[data-act="tsrv"]').forEach(s => s.classList.toggle('on', s === b)); },
+  tsave: () => {
+    const m = S.active, { t, color, server } = ui.team;
+    if (!renameTeam(m, t, [...document.querySelectorAll('[data-tname]')].map(i => i.value.trim()))) return;
+    (m.colors ||= [teamColor(m, 0), teamColor(m, 1)])[t] = color;
+    if (server >= 0) setServer(m, server);
+    save(); closeSheet(); refreshDatalist(); renderMatch();
+  },
   savematch: () => saveMatch(true),
   saveunfinished: async () => {
     if (!S.active.points.length) { toast('No hay puntos que guardar. Puedes descartar el partido.'); return; }
@@ -1148,6 +1232,8 @@ document.addEventListener('click', e => {
 });
 // Actualiza los nombres de los botones de saque mientras escribes
 document.addEventListener('input', e => {
+  const ti = e.target.dataset?.tname;
+  if (ti != null) { document.querySelectorAll(`[data-tn="${ti}"]`).forEach(s => s.textContent = e.target.value.trim() || `Jugador ${+ti + 1}`); return; }
   const i = e.target.dataset?.sname; if (i == null || !ui.setup) return;
   ui.setup.names[+i] = e.target.value;
   document.querySelectorAll(`[data-n="${i}"]`).forEach(s => s.textContent = e.target.value.trim() || `Jugador ${+i + 1}`);
